@@ -168,6 +168,7 @@ make log-nginx
   - Composer autoload optimization
   - IDE helper generation (local only)
   - Laravel optimization clearing
+  - Building the config, event, route and view caches (production only)
   - OPcache clearing (if enabled)
   - Queue restart
 - `php artisan opcache:clear` - Clears CLI OPcache and web OPcache via an
