@@ -43,6 +43,16 @@ class ClearCache extends Command
 
         $this->execShellWithPrettyPrint('php artisan optimize:clear');
 
+        // Production only: elsewhere a cached config would pin .env, and the test suite would boot
+        // on it. One by one, because `optimize` exits 0 when one of its tasks fails. Before the
+        // OPcache reset: with validate_timestamps=0 php-fpm would keep the old files' bytecode.
+        // On cached config env() returns null outside config/: read it there, nowhere else.
+        if (App::isProduction()) {
+            foreach (['config:cache', 'event:cache', 'route:cache', 'view:cache'] as $cache) {
+                $this->execShellWithPrettyPrint("php artisan {$cache}");
+            }
+        }
+
         if (config('app.php_opcache_enable')) {
             $this->execShellWithPrettyPrint('php artisan opcache:clear');
         }

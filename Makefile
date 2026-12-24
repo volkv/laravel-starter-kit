@@ -19,9 +19,14 @@ ssl-generate:
 # `up --build -d` reads each running container's image ID BEFORE building, so a freshly built
 # image is not noticed and the change lands one deploy late — green deploy, right files on
 # disk, stale behaviour inside the container. Build and start are therefore separate steps.
+#
+# The recreated php-fpm starts with an empty OPcache and serves the pulled code at once. The
+# config, routes and events the PREVIOUS release cached must be gone by then: a new config key
+# is null until the `cache` step rebuilds them. Without the files Laravel reads the sources.
 docker-build: ssl-generate
 	docker compose build nginx-base
 	docker compose build
+	rm -f bootstrap/cache/config.php bootstrap/cache/routes-v7.php bootstrap/cache/events.php
 	docker compose up -d
 
 storage-link:
@@ -132,10 +137,17 @@ restore-db:
 	docker compose exec -u root -T sql pg_restore --list /backups/backup.gz > /dev/null
 	docker compose exec -u root -T sql bash -c "dropdb --force --if-exists -U ${DB_USERNAME} ${DB_DATABASE} && createdb -U ${DB_USERNAME} ${DB_DATABASE} && pg_restore -U ${DB_USERNAME} -d ${DB_DATABASE} -j 4 /backups/backup.gz"
 
-push-db:
+# SERVER_IP and GITHUB_REPOSITORY come from .env (empty in .env.local: each project fills them).
+# `-include` says nothing about a missing file, and an empty value used to expand into
+# `ssh root@ 'cd  && git reset --hard …'`, which runs.
+_require-remote:
+	@test -n "$(strip ${SERVER_IP})" || { echo "SERVER_IP is empty: set it in .env" >&2; exit 1; }
+	@test -n "$(strip ${GITHUB_REPOSITORY})" || { echo "GITHUB_REPOSITORY is empty: set it in .env" >&2; exit 1; }
+
+push-db: _require-remote
 	scp -i ~/.ssh/id_rsa docker/volume/postgres/backup.gz root@${SERVER_IP}:${GITHUB_REPOSITORY}/docker/volume/postgres/backup.gz
 
-pull-db:
+pull-db: _require-remote
 	scp root@${SERVER_IP}:${GITHUB_REPOSITORY}/docker/volume/postgres/backup.gz docker/volume/postgres/backup.gz
 
 after-pull-perm:
@@ -143,7 +155,7 @@ after-pull-perm:
 
 pull-restore-db: pull-db restore-db
 
-deploy:
+deploy: _require-remote
 	ssh root@${SERVER_IP} 'cd ${GITHUB_REPOSITORY} && git reset --hard && make after-pull-perm && git pull https://${GITHUB_CREDENTIALS}@github.com/volkv/${GITHUB_REPOSITORY}.git && make after-pull-perm && make update-prod'
 
 _test-pre:
